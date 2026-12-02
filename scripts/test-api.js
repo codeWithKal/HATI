@@ -1,5 +1,5 @@
 require('@next/env').loadEnvConfig(process.cwd());
-const mysql = require('mysql2/promise');
+const { MongoClient } = require('mongodb');
 const bcrypt = require('bcryptjs');
 const { randomUUID, randomBytes } = require('node:crypto');
 
@@ -7,6 +7,15 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:3000';
 const email = `api-test-${randomUUID()}@example.invalid`;
 const password = randomBytes(24).toString('base64url');
 let cookie = '';
+
+async function nextId(db, name) {
+  const result = await db.collection('counters').findOneAndUpdate(
+    { _id: name },
+    { $inc: { seq: 1 } },
+    { upsert: true, returnDocument: 'after' },
+  );
+  return result.seq;
+}
 
 async function request(path, method = 'GET', body, expected = [200, 201]) {
   const response = await fetch(`${baseUrl}${path}`, {
@@ -44,16 +53,16 @@ async function crud(path, payload) {
 }
 
 async function run() {
-  const db = await mysql.createConnection({
-    host: process.env.DB_HOST || '127.0.0.1',
-    port: Number(process.env.DB_PORT) || 3306,
-    user: process.env.DB_USER || 'root',
-    password: process.env.DB_PASSWORD || '',
-    database: process.env.DB_NAME || 'hati_db',
-  });
+  const client = new MongoClient(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017', { serverSelectionTimeoutMS: 15000 });
+  await client.connect();
+  const db = client.db(process.env.MONGODB_DB || 'hati_db');
   try {
-    const hash = await bcrypt.hash(password, 10);
-    await db.execute('INSERT INTO users (email, name, password_hash, role) VALUES (?, ?, ?, ?)', [email, 'Temporary API Test', hash, 'admin']);
+    const now = new Date();
+    await db.collection('users').insertOne({
+      _id: await nextId(db, 'users'), email, name: 'Temporary API Test',
+      password_hash: await bcrypt.hash(password, 10), role: 'admin', profile_image: null,
+      is_active: true, permissions: [], auth_version: 1, last_login: null, created_at: now, updated_at: now,
+    });
     const unauthorized = await fetch(`${baseUrl}/api/services`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: { en: 'Blocked' } }) });
     if (unauthorized.status !== 401) throw new Error(`Unauthenticated write returned ${unauthorized.status}, expected 401`);
 
@@ -80,8 +89,8 @@ async function run() {
     if (afterLogout.user) throw new Error('Logout did not invalidate the session cookie.');
     console.log('Authenticated API CRUD verified for products/images, inventory, services, projects, careers/requirements, tenders, staff, contacts, gallery, and news.');
   } finally {
-    await db.execute('DELETE FROM users WHERE email = ?', [email]);
-    await db.end();
+    await db.collection('users').deleteOne({ email });
+    await client.close();
   }
 }
 

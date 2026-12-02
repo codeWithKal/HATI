@@ -1,35 +1,50 @@
-import mysql, { Pool, PoolOptions } from 'mysql2/promise';
+import { MongoClient, type Collection, type Db, type Document } from 'mongodb';
+
+const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017';
+const databaseName = process.env.MONGODB_DB || 'hati_db';
+
+if (process.env.NODE_ENV === 'production' && !process.env.MONGODB_URI) {
+  throw new Error('MONGODB_URI must be configured in production.');
+}
 
 declare global {
   // eslint-disable-next-line no-var
-  var mysqlPool: Pool | undefined;
+  var mongoClient: MongoClient | undefined;
 }
 
-const accessConfig: PoolOptions = {
-  host: process.env.DB_HOST || '127.0.0.1',
-  port: Number(process.env.DB_PORT) || 3306,
-  user: process.env.DB_USER || 'root',
-  password: process.env.DB_PASSWORD || '',
-  database: process.env.DB_NAME || 'hati_db',
-  waitForConnections: true,
-  connectionLimit: 10,
-  queueLimit: 0,
-  charset: 'utf8mb4',
-};
-
-if (process.env.NODE_ENV === 'production' && !process.env.DB_PASSWORD) {
-  throw new Error('DB_PASSWORD must be configured in production.');
-}
-
-export const pool: Pool = global.mysqlPool || mysql.createPool(accessConfig);
+const client: MongoClient =
+  global.mongoClient ||
+  new MongoClient(uri, {
+    maxPoolSize: 10,
+    minPoolSize: 0,
+    serverSelectionTimeoutMS: 15_000,
+    retryWrites: true,
+  });
 
 if (process.env.NODE_ENV !== 'production') {
-  global.mysqlPool = pool;
+  global.mongoClient = client;
 }
 
-export async function query<T = any>(sql: string, values?: any[]): Promise<T> {
-  const [rows] = await pool.execute(sql, values);
-  return rows as T;
+export const mongoClient = client;
+export const db: Db = client.db(databaseName);
+
+export function collection<T extends Document = any>(name: string): Collection<T> {
+  return db.collection<T>(name);
 }
 
-export default pool;
+/**
+ * Legacy MySQL tables used AUTO_INCREMENT integers. The MongoDB schema keeps
+ * numeric `_id` values (so migrated ids and relationships stay valid) and
+ * allocates new ids from a `counters` collection.
+ */
+export async function nextId(name: string): Promise<number> {
+  const result = await collection<{ _id: string; seq: number }>('counters').findOneAndUpdate(
+    { _id: name },
+    { $inc: { seq: 1 } },
+    { upsert: true, returnDocument: 'after' },
+  );
+  if (!result) throw new Error(`Unable to allocate an id for ${name}.`);
+  return result.seq;
+}
+
+export default client;

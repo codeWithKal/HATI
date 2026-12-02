@@ -1,9 +1,7 @@
 import { requireAdminApi } from '@/lib/auth';
 import { NextResponse } from 'next/server';
-import { getGallery, getGalleryStats, saveGalleryItem } from '@/lib/repositories';
+import { getGallery, getGalleryItem, getGalleryStats, saveGalleryItem } from '@/lib/repositories';
 import { removeGalleryUpload, saveGalleryImage } from '@/lib/gallery-storage';
-import { query } from '@/lib/db';
-import type { RowDataPacket } from 'mysql2/promise';
 
 export async function GET() {
   try {
@@ -50,9 +48,9 @@ export async function PATCH(request: Request) {
     const id = Number(data.id);
     const category = String(data.category || '').trim();
     if (!Number.isInteger(id) || id < 1 || category.length > 100) throw new Error('Choose a valid category.');
-    const rows = await query<RowDataPacket[]>('SELECT image FROM gallery WHERE id = ?', [id]);
-    if (!rows[0]) return NextResponse.json({ error: 'Gallery image not found.' }, { status: 404 });
-    await saveGalleryItem({ id, image: rows[0].image, category: category || 'projects' });
+    const rows = await getGalleryItem(id);
+    if (!rows) return NextResponse.json({ error: 'Gallery image not found.' }, { status: 404 });
+    await saveGalleryItem({ id, image: rows.image, category: category || 'projects' });
     return NextResponse.json({ success: true });
   } catch (error: any) {
     return NextResponse.json({ error: error.message || 'Unable to update gallery image.' }, { status: 400 });

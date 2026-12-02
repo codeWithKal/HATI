@@ -1,4 +1,14 @@
 services:
+  mongo:
+    image: mongo:7
+    container_name: hati-mongo
+    restart: always
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+
+  # Legacy MySQL source used only by `npm run db:migrate-mongo`.
   db:
     image: mariadb:11.4.7
     container_name: hati-mysql
@@ -14,3 +24,4 @@ services:
 
 volumes:
   mysql_data:
+  mongo_data:

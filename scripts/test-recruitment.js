@@ -1,5 +1,5 @@
 require('@next/env').loadEnvConfig(process.cwd());
-const mysql = require('mysql2/promise');
+const { MongoClient } = require('mongodb');
 const bcrypt = require('bcryptjs');
 const { randomUUID, randomBytes } = require('node:crypto');
 const fs = require('node:fs/promises');
@@ -13,8 +13,18 @@ let careerId = null;
 let applicationReference = null;
 let galleryIds = [];
 let db;
+let mongoClient;
 
 function assert(value, message) { if (!value) throw new Error(message); }
+
+async function nextId(db, name) {
+  const result = await db.collection('counters').findOneAndUpdate(
+    { _id: name },
+    { $inc: { seq: 1 } },
+    { upsert: true, returnDocument: 'after' },
+  );
+  return result.seq;
+}
 async function request(url, method = 'GET', body, statuses = [200], multipart = false, auth = true) {
   const response = await fetch(`${base}${url}`, { method, headers: { ...(auth && cookie ? { cookie } : {}), ...(body && !multipart ? { 'content-type': 'application/json' } : {}) }, ...(body ? { body: multipart ? body : JSON.stringify(body) } : {}) });
   const data = response.headers.get('content-type')?.includes('application/json') ? await response.json() : null;
@@ -24,9 +34,15 @@ async function request(url, method = 'GET', body, statuses = [200], multipart = 
 }
 
 async function main() {
-  db = await mysql.createConnection({ host: process.env.DB_HOST || '127.0.0.1', port: Number(process.env.DB_PORT) || 3306, user: process.env.DB_USER || 'root', password: process.env.DB_PASSWORD || '', database: process.env.DB_NAME || 'hati_db' });
-  const hash = await bcrypt.hash(password, 10);
-  await db.execute('INSERT INTO users (email,name,password_hash,role,is_active) VALUES (?,?,?,\'admin\',TRUE)', [email, 'Recruitment Verification Admin', hash]);
+  mongoClient = new MongoClient(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017', { serverSelectionTimeoutMS: 15000 });
+  await mongoClient.connect();
+  db = mongoClient.db(process.env.MONGODB_DB || 'hati_db');
+  await db.collection('users').insertOne({
+    _id: await nextId(db, 'users'), email, name: 'Recruitment Verification Admin',
+    password_hash: await bcrypt.hash(password, 10), role: 'admin', profile_image: null,
+    is_active: true, permissions: [], auth_version: 1, last_login: null,
+    created_at: new Date(), updated_at: new Date(),
+  });
   try {
     const login = await request('/api/auth/login', 'POST', { email, password }, [200], false, false);
     cookie = login.response.headers.get('set-cookie').split(';', 1)[0];
@@ -102,15 +118,20 @@ async function main() {
     await request(`/api/careers/${careerId}`, 'DELETE', undefined, [409]);
     console.log('Recruitment/gallery verification passed: existing image paths, shared upload cleanup, public vacancy rules, application/document persistence, duplicate prevention, private document access, reviewer/status history, internal notes, filters, and vacancy close behavior.');
   } finally {
-    if (applicationReference) {
-      const [docs] = await db.execute('SELECT storage_name FROM application_documents d JOIN job_applications a ON a.id=d.application_id WHERE a.reference_no = ?', [applicationReference]);
-      await Promise.all(docs.map((doc) => fs.rm(path.join(process.cwd(), 'storage/private/applications', doc.storage_name), { force: true }).catch(() => undefined)));
-      await db.execute('DELETE FROM job_applications WHERE reference_no = ?', [applicationReference]);
+    if (applicationReference && db) {
+      const application = await db.collection('job_applications').findOne({ reference_no: applicationReference });
+      if (application) {
+        await Promise.all((application.documents || []).map((document) =>
+          fs.rm(path.join(process.cwd(), 'storage/private/applications', document.storage_name), { force: true }).catch(() => undefined)));
+        await db.collection('job_applications').deleteOne({ _id: application._id });
+      }
     }
-    for (const id of galleryIds) await db.execute('DELETE FROM gallery WHERE id = ?', [id]);
-    if (careerId) await db.execute('DELETE FROM careers WHERE id = ?', [careerId]);
-    await db.execute('DELETE FROM users WHERE email = ?', [email]);
-    await db.end();
+    if (db) {
+      for (const id of galleryIds) await db.collection('gallery').deleteOne({ _id: Number(id) });
+      if (careerId) await db.collection('careers').deleteOne({ _id: Number(careerId) });
+      await db.collection('users').deleteOne({ email });
+      await mongoClient.close();
+    }
   }
 }
 main().catch((error) => { console.error('Recruitment verification failed:', error.message); process.exitCode = 1; });

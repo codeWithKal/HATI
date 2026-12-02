@@ -1,8 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
-import { query } from '@/lib/db';
-import type { RowDataPacket } from 'mysql2';
+import { collection } from '@/lib/db';
 
 const COOKIE = 'hati_admin_session';
 const MAX_AGE = 60 * 60 * 12;
@@ -35,11 +34,9 @@ export async function getAdminSession(): Promise<AdminUser | null> {
   try {
     const session = JSON.parse(Buffer.from(payload, 'base64url').toString()) as Session;
     if (session.exp < Date.now() / 1000 || !session.id) return null;
-    const rows = await query<RowDataPacket[]>(
-      'SELECT id, email, name, role, profile_image, permissions, auth_version, is_active FROM users WHERE id = ? LIMIT 1',
-      [session.id],
-    );
-    const current = rows[0];
+    const userId = Number(session.id);
+    if (!Number.isInteger(userId) || userId < 1) return null;
+    const current = await collection('users').findOne({ _id: userId });
     if (!current || !current.is_active || Number(current.auth_version) !== Number(session.authVersion)) return null;
     const rawPermissions = current.permissions;
     const permissions = Array.isArray(rawPermissions)
@@ -49,7 +46,7 @@ export async function getAdminSession(): Promise<AdminUser | null> {
         : [];
     if (!['super_admin', 'admin', 'editor'].includes(current.role)) return null;
     return {
-      id: String(current.id),
+      id: String(current._id),
       email: current.email,
       name: current.name,
       role: current.role,
