@@ -752,10 +752,14 @@ export async function deleteNews(id: string | number) {
 
 // ---------------- HOME CONTENT ----------------
 export async function getHomeData() {
-  const whyRows = await collection('content_features')
-    .find({ section: 'home' })
-    .sort({ sort_order: 1, _id: 1 })
-    .toArray();
+  const [whyRows, products, inventory] = await Promise.all([
+    collection('content_features')
+      .find({ section: 'home' })
+      .sort({ sort_order: 1, _id: 1 })
+      .toArray(),
+    getProducts(),
+    getInventory(),
+  ]);
   const whyChoose = whyRows.map((w) => ({
     id: String(w.id ?? w._id),
     icon: w.icon,
@@ -769,6 +773,8 @@ export async function getHomeData() {
     whyChoose,
     cta: homeConfig.cta,
     learnMore: homeConfig.learnMore,
+    products,
+    inventory,
   };
 }
 

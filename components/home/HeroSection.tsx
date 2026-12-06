@@ -26,30 +26,11 @@ const BACKGROUND_IMAGES = [
 const SLIDE_INTERVAL_MS = 5000;
 const TRANSITION_MS = 1500;
 
-export function HeroSection() {
+export function HeroSection({ data }: { data?: any }) {
   const { language } = useLanguage();
   const [index, setIndex] = useState(0);
   const [reduceMotion, setReduceMotion] = useState(false);
-  const [heroData, setHeroData] = useState<any>(null);
-  const [inventoryList, setInventoryList] = useState<any[]>([]);
-
   const tValue = (obj: any) => obj?.[language] ?? obj?.["en"] ?? "";
-
-  useEffect(() => {
-    fetch("/api/home")
-      .then((r) => r.json())
-      .then((data) => {
-        if (data?.hero) setHeroData(data.hero);
-      })
-      .catch(() => {});
-
-    fetch("/api/inventory")
-      .then((r) => r.json())
-      .then((data) => {
-        if (Array.isArray(data)) setInventoryList(data);
-      })
-      .catch(() => {});
-  }, []);
 
   // Detect prefers-reduced-motion
   useEffect(() => {
@@ -95,8 +76,8 @@ export function HeroSection() {
     };
   }, [reduceMotion]);
 
-  const hero = heroData;
-  const items = inventoryList;
+  const hero = data?.hero;
+  const items = data?.inventory || [];
 
   // Only render current + next image for a lightweight crossfade
   const visibleIndices = [index, (index + 1) % BACKGROUND_IMAGES.length];
@@ -179,7 +160,7 @@ export function HeroSection() {
         {/* Inventory Cards - Display below CTAs */}
         <div className="w-full pt-12 border-t border-white/10">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {items.map((item) => (
+            {items.map((item: any) => (
               <InventoryCard
                 key={item.id}
                 item={item}

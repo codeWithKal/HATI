@@ -10,19 +10,31 @@ if (process.env.NODE_ENV === 'production' && !process.env.MONGODB_URI) {
 declare global {
   // eslint-disable-next-line no-var
   var mongoClient: MongoClient | undefined;
+  // eslint-disable-next-line no-var
+  var mongoClientUri: string | undefined;
 }
 
-const client: MongoClient =
-  global.mongoClient ||
-  new MongoClient(uri, {
-    maxPoolSize: 10,
-    minPoolSize: 0,
-    serverSelectionTimeoutMS: 15_000,
-    retryWrites: true,
-  });
+const previousClient = global.mongoClient;
+const previousClientIsUsable = previousClient
+  && global.mongoClientUri === uri
+  && !(previousClient as MongoClient & { topology?: { isDestroyed?: () => boolean } }).topology?.isDestroyed?.();
+
+const client: MongoClient = previousClientIsUsable
+  ? previousClient
+  : new MongoClient(uri, {
+      maxPoolSize: 10,
+      minPoolSize: 0,
+      // Fail quickly when Atlas is paused, unreachable, or has no primary.
+      // Requests should return an actionable error instead of hanging for 15s.
+      serverSelectionTimeoutMS: 5_000,
+      connectTimeoutMS: 5_000,
+      socketTimeoutMS: 10_000,
+      retryWrites: true,
+    });
 
 if (process.env.NODE_ENV !== 'production') {
   global.mongoClient = client;
+  global.mongoClientUri = uri;
 }
 
 export const mongoClient = client;

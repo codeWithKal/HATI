@@ -43,15 +43,12 @@ export default function Home() {
   useEffect(() => {
     fetch("/api/home")
       .then((r) => r.json())
-      .then((d) => setHomeData(d))
-      .catch(() => {});
-
-    fetch("/api/products")
-      .then((r) => r.json())
       .then((d) => {
-        if (Array.isArray(d)) setProductsList(d);
+        setHomeData(d);
+        if (Array.isArray(d?.products)) setProductsList(d.products);
       })
       .catch(() => {});
+
   }, []);
 
   const tValue = (obj: any) => obj?.[language] ?? obj?.["en"] ?? "";
@@ -67,7 +64,7 @@ export default function Home() {
       <Header />
       <main className="min-h-screen">
         {/* Hero Section */}
-        <HeroSection />
+        <HeroSection data={homeData} />
 
         {/* Stats Section */}
         <section className="py-12 px-4 border-y bg-secondary/5">
